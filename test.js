@@ -118,4 +118,45 @@ vm.runInContext('openSearch();', context);
 assert.deepStrictEqual(pressKey('Enter', false), { prevented: true, stopped: true });
 assert.strictEqual(vm.runInContext('mode', context), 'normal');
 
+// Hint rendering reuses one geometry snapshot per candidate.
+const hintTags = [];
+const measurements = [0, 0, 0, 0, 0];
+const rectangles = [
+  { width: 30, height: 20, left: -5, top: -2, right: 25, bottom: 18 },
+  { width: 30, height: 20, left: 40, top: 50, right: 70, bottom: 70 },
+  { width: 30, height: 20, left: 1100, top: 50, right: 1130, bottom: 70 },
+  { width: 0, height: 0, left: 0, top: 0, right: 0, bottom: 0 },
+  { width: 30, height: 20, left: 80, top: 90, right: 110, bottom: 110 },
+];
+const hintElements = rectangles.map((rect, index) => ({
+  getBoundingClientRect() {
+    assert.strictEqual(hintTags.length, 0, 'measure before rendering labels');
+    measurements[index]++;
+    return rect;
+  },
+  checkVisibility() { return index !== 1; },
+}));
+context.innerWidth = 1000;
+context.addEventListener = () => {};
+context.removeEventListener = () => {};
+context.document.querySelectorAll = () => hintElements;
+context.document.createElement = (name) => {
+  assert.strictEqual(name, 'span');
+  return { style: {} };
+};
+context.searchOverlay = {
+  host: context.searchHost,
+  root: { append(tag) { hintTags.push(tag); } },
+};
+vm.runInContext('showHints(true);', context);
+assert.deepStrictEqual(measurements, [1, 1, 1, 1, 1]);
+assert.strictEqual(hintTags.length, 2);
+assert.strictEqual(hintTags[0].textContent, 'a');
+assert.strictEqual(hintTags[0].className, 'h background');
+assert.deepStrictEqual(hintTags[0].style, { left: '0px', top: '0px' });
+assert.strictEqual(vm.runInContext('hints[0].el', context), hintElements[0]);
+assert.strictEqual(hintTags[1].textContent, 's');
+assert.deepStrictEqual(hintTags[1].style, { left: '80px', top: '90px' });
+assert.strictEqual(vm.runInContext('hints[1].el', context), hintElements[4]);
+
 console.log('ok');

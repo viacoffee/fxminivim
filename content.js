@@ -174,33 +174,35 @@ function gotoMatch(delta) {
 function showHints(openInBackground = false) {
   exitHints();
   const w = innerWidth, h = innerHeight;
-  const els = [...document.querySelectorAll(HINT_SEL)].filter((el) => {
-    const r = el.getBoundingClientRect();
-    return (
-      r.width > 0 && r.height > 0 &&
-      r.bottom > 0 && r.top < h && r.right > 0 && r.left < w &&
+  const targets = [];
+  for (const el of document.querySelectorAll(HINT_SEL)) {
+    const rect = el.getBoundingClientRect();
+    if (
+      rect.width > 0 && rect.height > 0 &&
+      rect.bottom > 0 && rect.top < h && rect.right > 0 && rect.left < w &&
       (el.checkVisibility?.(VIS) ?? true)
-    );
-  });
-  if (!els.length) return;
+    ) {
+      targets.push({ el, rect });
+    }
+  }
+  if (!targets.length) return;
 
   mode = 'hint';
   hintInput = '';
   hintOpenInBackground = openInBackground;
-  const labels = labelsFor(els.length);
+  const labels = labelsFor(targets.length);
   hintUI = makeOverlay();
   hintUI.root.innerHTML =
     '<style>.h{position:absolute;background:#ffe066;color:#000;' +
     'font:bold 11px/1.2 monospace;padding:1px 3px;border:1px solid #a80;' +
     'border-radius:2px;text-transform:uppercase}.background{background:#8ecae6;' +
     'border-color:#287da1}</style>';
-  hints = els.map((el, i) => {
-    const r = el.getBoundingClientRect();
+  hints = targets.map(({ el, rect }, i) => {
     const tag = document.createElement('span');
     tag.className = openInBackground ? 'h background' : 'h';
     tag.textContent = labels[i];
-    tag.style.left = Math.max(0, r.left) + 'px';
-    tag.style.top = Math.max(0, r.top) + 'px';
+    tag.style.left = Math.max(0, rect.left) + 'px';
+    tag.style.top = Math.max(0, rect.top) + 'px';
     hintUI.root.append(tag);
     return { label: labels[i], el, tag };
   });
