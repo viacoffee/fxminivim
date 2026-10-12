@@ -288,6 +288,8 @@ function onSearchKey(e) {
   // document-level handlers see every character typed into our bar and fire
   // their shortcuts. preventDefault is separate -- the input needs the default.
   e.stopPropagation();
+  // Enter/Escape belong to the IME while a candidate is being composed.
+  if (e.isComposing) return;
   if (e.key === 'Enter') {
     const q = searchUI.root.querySelector('input').value;
     e.preventDefault();
@@ -307,6 +309,7 @@ function onKey(e) {
   // them from the page too. It never preventDefaults them, so browser-level
   // combos (Ctrl+F, Ctrl+T) still work.
   if (mode === 'search') return onSearchKey(e);
+  if (e.isComposing) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (mode === 'hint') return onHintKey(e);
 
