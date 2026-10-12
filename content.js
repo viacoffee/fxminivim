@@ -99,7 +99,9 @@ function openSearch() {
     'padding:4px 8px;pointer-events:auto}' +
     'input{all:unset;width:40ch;color:#eee;font:inherit}</style>' +
     '<div class="bar">/<input></div>';
-  searchUI.root.querySelector('input').focus();
+  const input = searchUI.root.querySelector('input');
+  input.addEventListener('blur', closeSearchBar, { once: true });
+  input.focus();
 }
 
 function closeSearchBar() {

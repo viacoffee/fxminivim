@@ -82,4 +82,40 @@ assert.strictEqual(blurred, 0);
 pressKey('Escape', false);
 assert.strictEqual(blurred, 1);
 
+// Losing search-input focus must restore page keyboard handling.
+let searchBlur;
+const searchInput = {
+  tagName: 'INPUT',
+  value: '',
+  addEventListener(type, listener, options) {
+    assert.strictEqual(type, 'blur');
+    assert.strictEqual(options.once, true);
+    searchBlur = listener;
+  },
+  focus() { context.document.activeElement = searchInput; },
+};
+context.searchOverlay = {
+  host: context.searchHost,
+  root: { querySelector() { return searchInput; } },
+};
+vm.runInContext('makeOverlay = () => searchOverlay; openSearch();', context);
+assert.strictEqual(vm.runInContext('mode', context), 'search');
+assert.strictEqual(context.document.activeElement, searchInput);
+assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: true });
+
+const removedBeforeBlur = removed;
+context.document.activeElement = { tagName: 'INPUT' };
+searchBlur();
+assert.strictEqual(removed, removedBeforeBlur + 1);
+assert.strictEqual(vm.runInContext('searchUI', context), null);
+assert.strictEqual(vm.runInContext('mode', context), 'normal');
+for (const key of ['a', 'Enter']) {
+  assert.deepStrictEqual(pressKey(key, false), { prevented: false, stopped: false });
+}
+
+// Reopening search restores its normal Enter handling.
+vm.runInContext('openSearch();', context);
+assert.deepStrictEqual(pressKey('Enter', false), { prevented: true, stopped: true });
+assert.strictEqual(vm.runInContext('mode', context), 'normal');
+
 console.log('ok');
