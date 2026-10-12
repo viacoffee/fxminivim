@@ -1,18 +1,39 @@
 # Changelog
 
-## 0.1.2
+## [Unreleased]
+
+### Changed
+
+- Reuse hint target rectangles when positioning labels to avoid duplicate geometry measurements.
+- Remove stale/redundant code comments about hint labels and search limits.
+
+### Fixed
+
+- Ignore keyboard commands during IME composition while keeping search-input propagation shielding.
+- Close the search bar when its input loses focus so page inputs handle keyboard events normally.
+
+## [0.1.2] - 2026-09-15
+
+### Changed
+
+- Blue hint labels for `F` background-tab actions.
+
+### Fixed
 
 - Ignore synthetic keyboard events from pages.
-- Fix pending `g` handling so the next non-`g` key is processed normally.
+- Process the next non-`g` key normally after a pending `g`.
 - Cap search matches within large individual text nodes.
 - Preserve text offsets for Unicode case-insensitive searches.
-- Use blue hint labels for `F` background-tab actions.
 
-## 0.1.1
+## [0.1.1] - 2026-08-27
 
-- Added `F` to open a hinted HTTP(S) link in a background tab next to the current tab.
-- `F` falls back to normal activation for elements without an HTTP(S) URL, such as buttons and `[role=link]` divs.
+### Added
 
-## 0.1.0
+- `F` to open a hinted HTTP(S) link in a background tab next to the current tab.
+  - `F` falls back to normal activation for elements without an HTTP(S) URL, such as buttons and `[role=link]` divs.
 
-Initial release.
+## [0.1.0] - 2026-08-03
+
+### Added
+
+- Initial release.
