@@ -5,15 +5,14 @@ const HINT_SEL =
   'a[href],button,input:not([type=hidden]),select,textarea,summary,' +
   '[role=button],[role=link],[onclick],[tabindex]:not([tabindex="-1"])';
 const SCROLL_STEP = 60;
-const MAX_MATCHES = 2000; // match limit..
+const MAX_MATCHES = 2000;
 // checkVisibility() defaults every one of these to false, so a bare call only
 // catches display:none -- collapsed menus are visibility:hidden and slip past.
 const VIS = { visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true };
 
 // --- pure ---
 
-// uniform-length labels (all 1 char, or all 2, ...).
-// variable length -- short labels for the first few links
+// Uniform-length labels (all 1 char, or all 2, ...).
 function labelsFor(n) {
   const base = HINT_CHARS.length;
   let len = 1;
