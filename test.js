@@ -67,6 +67,28 @@ function createHarness() {
   return { context, pressKey, counters };
 }
 
+function editableScenario() {
+  const { context } = createHarness();
+  for (const [tagName, isContentEditable, editable] of [
+    ['INPUT', false, true], ['TEXTAREA', false, true], ['SELECT', false, true],
+    ['DIV', true, true], ['BUTTON', false, false],
+  ]) {
+    let focused = 0, clicked = 0;
+    const element = {
+      tagName, isContentEditable,
+      focus() { focused++; },
+      click() { clicked++; },
+    };
+    context.element = element;
+    context.document.activeElement = element;
+    assert.strictEqual(vm.runInContext('isEditable(element)', context), editable);
+    assert.strictEqual(vm.runInContext('activeEditable()', context), editable ? element : null);
+    vm.runInContext('activate(element, false)', context);
+    assert.strictEqual(focused, editable ? 1 : 0);
+    assert.strictEqual(clicked, editable ? 0 : 1);
+  }
+}
+
 function keyboardScenario() {
   const { context, pressKey, counters } = createHarness();
 
@@ -266,6 +288,7 @@ async function optionsScenario() {
   assert.strictEqual(status.textContent, ' Saved');
 }
 
+editableScenario();
 keyboardScenario();
 searchBlurScenario();
 await hintScenario();

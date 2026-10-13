@@ -264,7 +264,7 @@ function activate(el, openInBackground) {
     browser.runtime.sendMessage({ type: 'open-background-tab', url });
     return;
   }
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) {
+  if (isEditable(el)) {
     el.focus();
   } else {
     // No focus() first: programmatic focus inside a keydown handler matches
@@ -302,6 +302,10 @@ function onHintKey(e) {
 
 // --- key handling ---
 
+function isEditable(el) {
+  return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+}
+
 // Returns the focused editable, or null. activeElement stops at a shadow host,
 // so on a web-component page the real <input> is one or more roots down --
 // miss it and we preventDefault the keystrokes the user is trying to type.
@@ -311,7 +315,7 @@ function activeEditable() {
   let el = document.activeElement;
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
   if (!el) return null;
-  return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ? el : null;
+  return isEditable(el) ? el : null;
 }
 
 function onSearchKey(e) {
