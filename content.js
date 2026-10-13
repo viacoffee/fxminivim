@@ -264,7 +264,8 @@ function activate(el, openInBackground) {
     browser.runtime.sendMessage({ type: 'open-background-tab', url });
     return;
   }
-  if (isEditable(el)) {
+  const clickableInput = el.tagName === 'INPUT' && /^(button|checkbox|image|radio|reset|submit)$/.test(el.type);
+  if (isEditable(el) && !clickableInput) {
     el.focus();
   } else {
     // No focus() first: programmatic focus inside a keydown handler matches

@@ -112,6 +112,29 @@ function editableScenario() {
   }
 }
 
+function inputActivationScenario() {
+  const { context, pressKey } = createHarness();
+  for (const type of [
+    'checkbox', 'radio', 'button', 'submit', 'reset', 'image',
+    'text', 'search', 'email', 'password', 'number', 'date',
+  ]) {
+    const shouldClick = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image'].includes(type);
+    for (const openInBackground of [false, true]) {
+      let focused = 0, clicked = 0;
+      context.element = {
+        tagName: 'INPUT', type,
+        focus() { focused++; },
+        click() { clicked++; },
+      };
+      context.document.activeElement = context.element;
+      vm.runInContext(`activate(element, ${openInBackground})`, context);
+      assert.strictEqual(clicked, shouldClick ? 1 : 0, `click ${type}`);
+      assert.strictEqual(focused, shouldClick ? 0 : 1, `focus ${type}`);
+      assert.deepStrictEqual(pressKey('j', false), { prevented: false, stopped: false });
+    }
+  }
+}
+
 function keyboardScenario() {
   const { context, pressKey, counters } = createHarness();
 
@@ -357,6 +380,7 @@ async function optionsScenario() {
 
 await defaultColorsScenario();
 editableScenario();
+inputActivationScenario();
 keyboardScenario();
 hintEditableFocusScenario();
 searchBlurScenario();
