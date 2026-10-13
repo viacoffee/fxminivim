@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Settings page with native color pickers for `f` and `F` hint text and background colors, preserving existing colors as defaults.
+- Light and dark color scheme support for the settings page.
+
 ### Changed
 
 - Reuse hint target rectangles when positioning labels to avoid duplicate geometry measurements.

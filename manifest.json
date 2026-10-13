@@ -19,6 +19,11 @@
     "96": "icon-96.png",
     "128": "icon-128.png"
   },
+  "permissions": ["storage"],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "background": {
     "scripts": ["background.js"]
   },

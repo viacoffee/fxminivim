@@ -6,6 +6,10 @@ const HINT_SEL =
   '[role=button],[role=link],[onclick],[tabindex]:not([tabindex="-1"])';
 const SCROLL_STEP = 60;
 const MAX_MATCHES = 2000;
+const HINT_DEFAULTS = {
+  fTextColor: '#000000', fBackgroundColor: '#ffe066',
+  FCTextColor: '#000000', FBackgroundColor: '#8ecae6',
+};
 // checkVisibility() defaults every one of these to false, so a bare call only
 // catches display:none -- collapsed menus are visibility:hidden and slip past.
 const VIS = { visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true };
@@ -52,6 +56,7 @@ function lowerWithOffsets(text) {
 let mode = 'normal'; // 'normal' | 'hint' | 'search'
 let pending = null, pendingTimer = 0;
 let hintUI = null, hints = [], hintInput = '', hintOpenInBackground = false;
+let hintOpening = 0, hintLoading = false;
 let searchUI = null, matches = [], matchIdx = 0;
 
 // --- shared overlay ---
@@ -89,6 +94,7 @@ function ensureHighlightStyle() {
 }
 
 function openSearch() {
+  cancelHintOpening();
   closeSearchBar();
   mode = 'search';
   searchUI = makeOverlay();
@@ -170,8 +176,20 @@ function gotoMatch(delta) {
 
 // --- hints ---
 
-function showHints(openInBackground = false) {
+async function showHints(openInBackground = false) {
   exitHints();
+  const opening = ++hintOpening;
+  hintLoading = true;
+  let colors = HINT_DEFAULTS;
+  try {
+    colors = { ...HINT_DEFAULTS, ...await browser.storage.local.get(HINT_DEFAULTS) };
+  } catch { /* Storage may be unavailable; keep the original appearance. */ }
+  if (opening !== hintOpening || mode !== 'normal') return;
+  if (activeEditable()) {
+    cancelHintOpening();
+    return;
+  }
+  hintLoading = false;
   const w = innerWidth, h = innerHeight;
   const targets = [];
   for (const el of document.querySelectorAll(HINT_SEL)) {
@@ -191,14 +209,18 @@ function showHints(openInBackground = false) {
   hintOpenInBackground = openInBackground;
   const labels = labelsFor(targets.length);
   hintUI = makeOverlay();
+  const background = openInBackground ? colors.FBackgroundColor : colors.fBackgroundColor;
+  const color = openInBackground ? colors.FCTextColor : colors.fTextColor;
+  const border = openInBackground ? '#287da1' : '#a80';
   hintUI.root.innerHTML =
-    '<style>.h{position:absolute;background:#ffe066;color:#000;' +
-    'font:bold 11px/1.2 monospace;padding:1px 3px;border:1px solid #a80;' +
-    'border-radius:2px;text-transform:uppercase}.background{background:#8ecae6;' +
-    'border-color:#287da1}</style>';
+    '<style>.h{position:absolute;font:bold 11px/1.2 monospace;padding:1px 3px;' +
+    'border:1px solid;border-radius:2px;text-transform:uppercase}</style>';
   hints = targets.map(({ el, rect }, i) => {
     const tag = document.createElement('span');
-    tag.className = openInBackground ? 'h background' : 'h';
+    tag.className = 'h';
+    tag.style.backgroundColor = background;
+    tag.style.color = color;
+    tag.style.borderColor = border;
     tag.textContent = labels[i];
     tag.style.left = Math.max(0, rect.left) + 'px';
     tag.style.top = Math.max(0, rect.top) + 'px';
@@ -209,7 +231,13 @@ function showHints(openInBackground = false) {
   addEventListener('scroll', exitHints, { once: true, passive: true, capture: true });
 }
 
+function cancelHintOpening() {
+  hintOpening++;
+  hintLoading = false;
+}
+
 function exitHints() {
+  cancelHintOpening();
   removeEventListener('scroll', exitHints, { capture: true });
   hintUI?.host.remove();
   hintUI = null;
@@ -314,6 +342,14 @@ function onKey(e) {
   if (mode === 'search') return onSearchKey(e);
   if (e.isComposing) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (hintLoading && activeEditable()) cancelHintOpening();
+  if (hintLoading && mode === 'normal') {
+    if (e.key === 'Escape') { e.preventDefault(); cancelHintOpening(); }
+    else if (e.key === '/') { e.preventDefault(); openSearch(); }
+    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); showHints(e.key === 'F'); }
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault();
+    return;
+  }
   if (mode === 'hint') return onHintKey(e);
 
   const edit = activeEditable();
@@ -357,7 +393,7 @@ function onKey(e) {
     case 'F': showHints(true); break;
     case 'n': gotoMatch(1); break;
     case 'N': gotoMatch(-1); break;
-    case 'Escape': clearMatches(); return; // no preventDefault; Esc still stops page load
+    case 'Escape': cancelHintOpening(); clearMatches(); return; // no preventDefault; Esc still stops page load
     default: return;
   }
   e.preventDefault();

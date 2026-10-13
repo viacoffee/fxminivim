@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>fxminivim settings</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 32rem; margin: 2rem auto; font: 16px sans-serif; }
+  fieldset { margin: 1rem 0; }
+  label { display: flex; justify-content: space-between; margin: .75rem 0; }
+</style>
+<h1>Hint appearance</h1>
+<form id="settings">
+  <fieldset><legend>f - open in current tab</legend>
+    <label>Text color <input type="color" name="fTextColor"></label>
+    <label>Background color <input type="color" name="fBackgroundColor"></label>
+  </fieldset>
+  <fieldset><legend>F - open in background tab</legend>
+    <label>Text color <input type="color" name="FCTextColor"></label>
+    <label>Background color <input type="color" name="FBackgroundColor"></label>
+  </fieldset>
+  <button type="submit">Save</button><span id="status" role="status"></span>
+</form>
+<script src="options.js"></script>

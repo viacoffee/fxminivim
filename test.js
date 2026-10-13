@@ -4,6 +4,8 @@ const fs = require('fs');
 const vm = require('vm');
 const { labelsFor, HINT_CHARS, lowerWithOffsets } = require('./content.js');
 
+(async () => {
+
 for (const n of [0, 1, 9, 10, 81, 82, 200]) {
   const l = labelsFor(n);
   assert.strictEqual(l.length, n, `count for ${n}`);
@@ -18,6 +20,17 @@ assert.ok(!l.some((a) => l.some((b) => a !== b && b.startsWith(a))));
 
 assert.deepStrictEqual(labelsFor(3), ['a', 's', 'd']);
 assert.strictEqual(labelsFor(10)[9], 'sa');
+
+// Existing hint appearance remains the storage fallback.
+const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+assert.ok(manifest.permissions.includes('storage'));
+assert.strictEqual(manifest.options_ui.page, 'options.html');
+const options = fs.readFileSync('options.html', 'utf8');
+assert.strictEqual((options.match(/type="color"/g) || []).length, 4);
+const defaults = fs.readFileSync('content.js', 'utf8');
+for (const color of ['#000000', '#ffe066', '#8ecae6', '#a80', '#287da1']) {
+  assert.ok(defaults.includes(color), `hint default ${color}`);
+}
 
 const folded = lowerWithOffsets('\u0130a');
 assert.strictEqual(folded.lower, 'i\u0307a');
@@ -119,6 +132,7 @@ assert.deepStrictEqual(pressKey('Enter', false), { prevented: true, stopped: tru
 assert.strictEqual(vm.runInContext('mode', context), 'normal');
 
 // Hint rendering reuses one geometry snapshot per candidate.
+context.document.activeElement = null;
 const hintTags = [];
 const measurements = [0, 0, 0, 0, 0];
 const rectangles = [
@@ -148,15 +162,91 @@ context.searchOverlay = {
   host: context.searchHost,
   root: { append(tag) { hintTags.push(tag); } },
 };
-vm.runInContext('showHints(true);', context);
+await vm.runInContext('showHints(true);', context);
 assert.deepStrictEqual(measurements, [1, 1, 1, 1, 1]);
 assert.strictEqual(hintTags.length, 2);
 assert.strictEqual(hintTags[0].textContent, 'a');
-assert.strictEqual(hintTags[0].className, 'h background');
-assert.deepStrictEqual(hintTags[0].style, { left: '0px', top: '0px' });
+assert.strictEqual(hintTags[0].className, 'h');
+assert.deepStrictEqual(hintTags[0].style, {
+  backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '0px', top: '0px',
+});
 assert.strictEqual(vm.runInContext('hints[0].el', context), hintElements[0]);
 assert.strictEqual(hintTags[1].textContent, 's');
-assert.deepStrictEqual(hintTags[1].style, { left: '80px', top: '90px' });
+assert.deepStrictEqual(hintTags[1].style, {
+  backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '80px', top: '90px',
+});
 assert.strictEqual(vm.runInContext('hints[1].el', context), hintElements[4]);
 
+// Saved colors apply independently to f and F.
+hintTags.length = 0;
+context.browser = { storage: { local: { get: async () => ({
+  fTextColor: '#123456', fBackgroundColor: '#abcdef',
+  FCTextColor: '#654321', FBackgroundColor: '#fedcba',
+}) } } };
+await vm.runInContext('exitHints(); showHints(false);', context);
+assert.strictEqual(hintTags[0].style.color, '#123456');
+assert.strictEqual(hintTags[0].style.backgroundColor, '#abcdef');
+hintTags.length = 0;
+await vm.runInContext('exitHints(); showHints(true);', context);
+assert.strictEqual(hintTags[0].style.color, '#654321');
+assert.strictEqual(hintTags[0].style.backgroundColor, '#fedcba');
+
+// A deferred storage response cannot resurrect a cancelled opening.
+let releaseStorage;
+context.browser.storage.local.get = () => new Promise((resolve) => { releaseStorage = resolve; });
+hintTags.length = 0;
+const deferredOpen = vm.runInContext('showHints()', context);
+assert.strictEqual(vm.runInContext('hintLoading', context), true);
+pressKey('Escape', false);
+releaseStorage({});
+await deferredOpen;
+assert.strictEqual(vm.runInContext('hintUI', context), null);
+assert.strictEqual(vm.runInContext('mode', context), 'normal');
+
+// Moving focus into an editable during loading must not block typing or open hints.
+for (const typeBeforeResolution of [true, false]) {
+  context.document.activeElement = null;
+  const opening = vm.runInContext('showHints()', context);
+  context.document.activeElement = { tagName: 'INPUT' };
+  if (typeBeforeResolution) {
+    assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: false });
+    assert.strictEqual(vm.runInContext('hintLoading', context), false);
+  }
+  releaseStorage({});
+  await opening;
+  assert.strictEqual(vm.runInContext('hintUI', context), null);
+  assert.strictEqual(vm.runInContext('hintLoading', context), false);
+  assert.strictEqual(vm.runInContext('mode', context), 'normal');
+}
+context.document.activeElement = null;
+
+// Options page loads and persists all four saved values.
+const optionSource = fs.readFileSync('options.js', 'utf8');
+const names = ['fTextColor', 'fBackgroundColor', 'FCTextColor', 'FBackgroundColor'];
+const values = Object.fromEntries(names.map((name, i) => [name, `#00000${i}`]));
+const fields = Object.fromEntries(names.map((name) => [name, { value: '' }]));
+let submit;
+const status = { textContent: '' };
+let persisted;
+vm.runInNewContext(optionSource, {
+  document: { querySelector(selector) {
+    return selector === '#settings'
+      ? { elements: fields, addEventListener(type, handler) { submit = handler; } }
+      : status;
+  } },
+  browser: { storage: { local: {
+    get: async () => values,
+    set: async (settings) => { persisted = settings; },
+  } } },
+  Object,
+});
+await Promise.resolve(); await Promise.resolve();
+assert.deepStrictEqual(Object.fromEntries(names.map((name) => [name, fields[name].value])), values);
+names.forEach((name, i) => { fields[name].value = `#11111${i}`; });
+submit({ preventDefault() {} });
+await Promise.resolve(); await Promise.resolve();
+assert.deepStrictEqual(persisted, Object.fromEntries(names.map((name, i) => [name, `#11111${i}`])));
+assert.strictEqual(status.textContent, ' Saved');
+
 console.log('ok');
+})().catch((error) => { console.error(error); process.exitCode = 1; });
