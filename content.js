@@ -36,12 +36,12 @@ function labelsFor(n) {
 // Lowercasing can expand a character (for example, \u0130 becomes i\u0307). Keep the
 // original range boundaries for every lowered UTF-16 code unit.
 function lowerWithOffsets(text) {
-  let lower = '';
+  const lower = text.toLowerCase();
   const starts = [], ends = [];
   for (let i = 0; i < text.length; ) {
     const char = String.fromCodePoint(text.codePointAt(i));
+    // Default lowercase's contextual mapping (final sigma) preserves length.
     const folded = char.toLowerCase();
-    lower += folded;
     for (let j = 0; j < folded.length; j++) {
       starts.push(i);
       ends.push(i + char.length);

@@ -33,6 +33,13 @@ assert.strictEqual(folded.lower, 'i\u0307a');
 assert.deepStrictEqual(folded.starts, [0, 0, 1]);
 assert.deepStrictEqual(folded.ends, [1, 1, 2]);
 
+for (const text of ['ΟΣ', 'ΟΣΑ', 'ΟΣ\u0301', 'İΟΣ', '𐐀ΟΣ']) {
+  const result = lowerWithOffsets(text);
+  assert.strictEqual(result.lower, text.toLowerCase(), `whole-string lowercase for ${text}`);
+  assert.strictEqual(result.starts.length, result.lower.length);
+  assert.strictEqual(result.ends.length, result.lower.length);
+}
+
 function createHarness() {
   let keydown;
   const counters = { removed: 0, scrolled: 0, blurred: 0 };
@@ -61,6 +68,40 @@ function createHarness() {
     return result;
   }
   return { context, pressKey, counters };
+}
+
+function unicodeSearchScenario() {
+  const { context } = createHarness();
+  const node = { nodeValue: 'ΟΣ İa 𐐀', parentElement: { tagName: 'P' } };
+  context.window = { CSS: context.CSS };
+  context.NodeFilter = { SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 };
+  context.document.body = {};
+  context.document.getElementById = () => ({});
+  context.document.createTreeWalker = (body, show, filter) => {
+    let visited = false;
+    return { nextNode() {
+      if (visited) return null;
+      visited = true;
+      return filter.acceptNode(node) === context.NodeFilter.FILTER_ACCEPT ? node : null;
+    } };
+  };
+  context.Range = class {
+    setStart(n, offset) { assert.strictEqual(n, node); this.start = offset; }
+    setEnd(n, offset) { assert.strictEqual(n, node); this.end = offset; }
+    getBoundingClientRect() { return { top: 100, height: 20 }; }
+  };
+  context.Highlight = class {
+    constructor(...ranges) { this.ranges = ranges; }
+  };
+  for (const [query, start, end] of [
+    ['ΟΣ', 0, 2], ['ος', 0, 2], ['İ', 3, 4], ['a', 4, 5], ['𐐨', 6, 8],
+  ]) {
+    context.query = query;
+    vm.runInContext('runSearch(query)', context);
+    const ranges = context.CSS.highlights.get('fxmv')?.ranges;
+    assert.ok(ranges, `search must match ${query}`);
+    assert.deepStrictEqual(ranges.map((range) => [range.start, range.end]), [[start, end]]);
+  }
 }
 
 async function defaultColorsScenario() {
@@ -378,6 +419,7 @@ async function optionsScenario() {
   assert.strictEqual(status.textContent, ' Saved');
 }
 
+unicodeSearchScenario();
 await defaultColorsScenario();
 editableScenario();
 inputActivationScenario();
