@@ -344,10 +344,10 @@ function onKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (hintLoading && activeEditable()) cancelHintOpening();
   if (hintLoading && mode === 'normal') {
-    if (e.key === 'Escape') { e.preventDefault(); cancelHintOpening(); }
-    else if (e.key === '/') { e.preventDefault(); openSearch(); }
-    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); showHints(e.key === 'F'); }
-    else if (!e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault();
+    e.preventDefault();
+    if (e.key === 'Escape') cancelHintOpening();
+    else if (e.key === '/') openSearch();
+    else if (e.key === 'f' || e.key === 'F') showHints(e.key === 'F');
     return;
   }
   if (mode === 'hint') return onHintKey(e);
