@@ -144,6 +144,49 @@ function keyboardScenario() {
   assert.strictEqual(counters.blurred, 1);
 }
 
+function hintEditableFocusScenario() {
+  const { context, pressKey, counters } = createHarness();
+  context.removeEventListener = () => {};
+  let clicked = 0;
+  context.hintTarget = { tagName: 'A', click() { clicked++; } };
+  function openHints() {
+    vm.runInContext(`
+      mode = 'hint';
+      hintUI = { host: overlayHost };
+      hints = [{ label: 'a', el: hintTarget, tag: { style: {} } }];
+      hintInput = '';
+    `, context);
+  }
+
+  for (const element of [
+    { tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' },
+    { tagName: 'DIV', isContentEditable: true },
+    { tagName: 'DIV', shadowRoot: { activeElement: { tagName: 'INPUT' } } },
+  ]) {
+    openHints();
+    context.document.activeElement = element;
+    const removedBefore = counters.removed;
+    assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: false });
+    assert.strictEqual(clicked, 0, 'typing must not activate a hint');
+    assert.strictEqual(counters.removed, removedBefore + 1);
+    assert.strictEqual(vm.runInContext('mode', context), 'normal');
+    assert.strictEqual(vm.runInContext('hintUI', context), null);
+    assert.strictEqual(vm.runInContext('hints.length', context), 0);
+    assert.deepStrictEqual(pressKey('j', false), { prevented: false, stopped: false });
+  }
+
+  openHints();
+  context.document.activeElement = { tagName: 'INPUT', blur() { counters.blurred++; } };
+  assert.deepStrictEqual(pressKey('Escape', false), { prevented: false, stopped: false });
+  assert.strictEqual(counters.blurred, 1);
+  assert.strictEqual(vm.runInContext('mode', context), 'normal');
+
+  openHints();
+  context.document.activeElement = null;
+  assert.deepStrictEqual(pressKey('a', false), { prevented: true, stopped: true });
+  assert.strictEqual(clicked, 1, 'hints still activate outside editables');
+}
+
 function searchBlurScenario() {
   const { context, pressKey, counters } = createHarness();
   // Losing search-input focus must restore page keyboard handling.
@@ -315,6 +358,7 @@ async function optionsScenario() {
 await defaultColorsScenario();
 editableScenario();
 keyboardScenario();
+hintEditableFocusScenario();
 searchBlurScenario();
 await hintScenario();
 await hintCancellationScenario();

@@ -354,13 +354,13 @@ function onKey(e) {
     else if (e.key === 'f' || e.key === 'F') showHints(e.key === 'F');
     return;
   }
-  if (mode === 'hint') return onHintKey(e);
-
   const edit = activeEditable();
   if (edit) {
+    if (mode === 'hint') exitHints();
     if (e.key === 'Escape') edit.blur();
     return;
   }
+  if (mode === 'hint') return onHintKey(e);
 
   if (pending === 'g') {
     clearTimeout(pendingTimer);
