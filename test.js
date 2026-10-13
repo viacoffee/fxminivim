@@ -37,216 +37,239 @@ assert.strictEqual(folded.lower, 'i\u0307a');
 assert.deepStrictEqual(folded.starts, [0, 0, 1]);
 assert.deepStrictEqual(folded.ends, [1, 1, 2]);
 
-// Invoke the captured listener directly: dispatched DOM events are untrusted.
-let keydown;
-let removed = 0;
-let scrolled = 0;
-let blurred = 0;
-const context = vm.createContext({
-  document: {
-    activeElement: null,
-    addEventListener(type, listener) {
-      assert.strictEqual(type, 'keydown');
-      keydown = listener;
+function createHarness() {
+  let keydown;
+  const counters = { removed: 0, scrolled: 0, blurred: 0 };
+  const context = vm.createContext({
+    document: {
+      activeElement: null,
+      addEventListener(type, listener) {
+        assert.strictEqual(type, 'keydown');
+        keydown = listener;
+      },
     },
-  },
-  CSS: { highlights: new Map() },
-  innerHeight: 800,
-  scrollBy() { scrolled++; },
-  searchHost: { remove() { removed++; } },
-});
-vm.runInContext(fs.readFileSync(require.resolve('./content.js'), 'utf8'), context);
-
-function pressKey(key, isComposing) {
-  const result = { prevented: false, stopped: false };
-  keydown({
-    key, isComposing, isTrusted: true,
-    preventDefault() { result.prevented = true; },
-    stopPropagation() { result.stopped = true; },
+    CSS: { highlights: new Map() },
+    innerHeight: 800,
+    scrollBy() { counters.scrolled++; },
+    overlayHost: { remove() { counters.removed++; } },
   });
-  return result;
-}
-
-for (const key of ['Enter', 'Escape']) {
-  const removedBefore = removed;
-  vm.runInContext(`
-    mode = 'search';
-    searchUI = {
-      host: searchHost,
-      root: { querySelector() { return { value: '' }; } },
-    };
-  `, context);
-  assert.deepStrictEqual(pressKey(key, true), { prevented: false, stopped: true });
-  assert.strictEqual(vm.runInContext('mode', context), 'search');
-  assert.strictEqual(removed, removedBefore);
-  assert.deepStrictEqual(pressKey(key, false), { prevented: true, stopped: true });
-  assert.strictEqual(vm.runInContext('mode', context), 'normal');
-}
-assert.strictEqual(removed, 2);
-
-assert.deepStrictEqual(pressKey('j', true), { prevented: false, stopped: false });
-assert.strictEqual(scrolled, 0);
-assert.deepStrictEqual(pressKey('j', false), { prevented: true, stopped: false });
-assert.strictEqual(scrolled, 1);
-
-context.document.activeElement = { tagName: 'INPUT', blur() { blurred++; } };
-pressKey('Escape', true);
-assert.strictEqual(blurred, 0);
-pressKey('Escape', false);
-assert.strictEqual(blurred, 1);
-
-// Losing search-input focus must restore page keyboard handling.
-let searchBlur;
-const searchInput = {
-  tagName: 'INPUT',
-  value: '',
-  addEventListener(type, listener, options) {
-    assert.strictEqual(type, 'blur');
-    assert.strictEqual(options.once, true);
-    searchBlur = listener;
-  },
-  focus() { context.document.activeElement = searchInput; },
-};
-context.searchOverlay = {
-  host: context.searchHost,
-  root: { querySelector() { return searchInput; } },
-};
-vm.runInContext('makeOverlay = () => searchOverlay; openSearch();', context);
-assert.strictEqual(vm.runInContext('mode', context), 'search');
-assert.strictEqual(context.document.activeElement, searchInput);
-assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: true });
-
-const removedBeforeBlur = removed;
-context.document.activeElement = { tagName: 'INPUT' };
-searchBlur();
-assert.strictEqual(removed, removedBeforeBlur + 1);
-assert.strictEqual(vm.runInContext('searchUI', context), null);
-assert.strictEqual(vm.runInContext('mode', context), 'normal');
-for (const key of ['a', 'Enter']) {
-  assert.deepStrictEqual(pressKey(key, false), { prevented: false, stopped: false });
-}
-
-// Reopening search restores its normal Enter handling.
-vm.runInContext('openSearch();', context);
-assert.deepStrictEqual(pressKey('Enter', false), { prevented: true, stopped: true });
-assert.strictEqual(vm.runInContext('mode', context), 'normal');
-
-// Hint rendering reuses one geometry snapshot per candidate.
-context.document.activeElement = null;
-const hintTags = [];
-const measurements = [0, 0, 0, 0, 0];
-const rectangles = [
-  { width: 30, height: 20, left: -5, top: -2, right: 25, bottom: 18 },
-  { width: 30, height: 20, left: 40, top: 50, right: 70, bottom: 70 },
-  { width: 30, height: 20, left: 1100, top: 50, right: 1130, bottom: 70 },
-  { width: 0, height: 0, left: 0, top: 0, right: 0, bottom: 0 },
-  { width: 30, height: 20, left: 80, top: 90, right: 110, bottom: 110 },
-];
-const hintElements = rectangles.map((rect, index) => ({
-  getBoundingClientRect() {
-    assert.strictEqual(hintTags.length, 0, 'measure before rendering labels');
-    measurements[index]++;
-    return rect;
-  },
-  checkVisibility() { return index !== 1; },
-}));
-context.innerWidth = 1000;
-context.addEventListener = () => {};
-context.removeEventListener = () => {};
-context.document.querySelectorAll = () => hintElements;
-context.document.createElement = (name) => {
-  assert.strictEqual(name, 'span');
-  return { style: {} };
-};
-context.searchOverlay = {
-  host: context.searchHost,
-  root: { append(tag) { hintTags.push(tag); } },
-};
-await vm.runInContext('showHints(true);', context);
-assert.deepStrictEqual(measurements, [1, 1, 1, 1, 1]);
-assert.strictEqual(hintTags.length, 2);
-assert.strictEqual(hintTags[0].textContent, 'a');
-assert.strictEqual(hintTags[0].className, 'h');
-assert.deepStrictEqual(hintTags[0].style, {
-  backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '0px', top: '0px',
-});
-assert.strictEqual(vm.runInContext('hints[0].el', context), hintElements[0]);
-assert.strictEqual(hintTags[1].textContent, 's');
-assert.deepStrictEqual(hintTags[1].style, {
-  backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '80px', top: '90px',
-});
-assert.strictEqual(vm.runInContext('hints[1].el', context), hintElements[4]);
-
-// Saved colors apply independently to f and F.
-hintTags.length = 0;
-context.browser = { storage: { local: { get: async () => ({
-  fTextColor: '#123456', fBackgroundColor: '#abcdef',
-  FCTextColor: '#654321', FBackgroundColor: '#fedcba',
-}) } } };
-await vm.runInContext('exitHints(); showHints(false);', context);
-assert.strictEqual(hintTags[0].style.color, '#123456');
-assert.strictEqual(hintTags[0].style.backgroundColor, '#abcdef');
-hintTags.length = 0;
-await vm.runInContext('exitHints(); showHints(true);', context);
-assert.strictEqual(hintTags[0].style.color, '#654321');
-assert.strictEqual(hintTags[0].style.backgroundColor, '#fedcba');
-
-// A deferred storage response cannot resurrect a cancelled opening.
-let releaseStorage;
-context.browser.storage.local.get = () => new Promise((resolve) => { releaseStorage = resolve; });
-hintTags.length = 0;
-const deferredOpen = vm.runInContext('showHints()', context);
-assert.strictEqual(vm.runInContext('hintLoading', context), true);
-pressKey('Escape', false);
-releaseStorage({});
-await deferredOpen;
-assert.strictEqual(vm.runInContext('hintUI', context), null);
-assert.strictEqual(vm.runInContext('mode', context), 'normal');
-
-// Moving focus into an editable during loading must not block typing or open hints.
-for (const typeBeforeResolution of [true, false]) {
-  context.document.activeElement = null;
-  const opening = vm.runInContext('showHints()', context);
-  context.document.activeElement = { tagName: 'INPUT' };
-  if (typeBeforeResolution) {
-    assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: false });
-    assert.strictEqual(vm.runInContext('hintLoading', context), false);
+  vm.runInContext(fs.readFileSync(require.resolve('./content.js'), 'utf8'), context);
+  // Invoke the captured listener directly: dispatched DOM events are untrusted.
+  function pressKey(key, isComposing) {
+    const result = { prevented: false, stopped: false };
+    keydown({
+      key, isComposing, isTrusted: true,
+      preventDefault() { result.prevented = true; },
+      stopPropagation() { result.stopped = true; },
+    });
+    return result;
   }
-  releaseStorage({});
-  await opening;
-  assert.strictEqual(vm.runInContext('hintUI', context), null);
-  assert.strictEqual(vm.runInContext('hintLoading', context), false);
+  return { context, pressKey, counters };
+}
+
+function keyboardScenario() {
+  const { context, pressKey, counters } = createHarness();
+
+  for (const key of ['Enter', 'Escape']) {
+    const removedBefore = counters.removed;
+    vm.runInContext(`
+      mode = 'search';
+      searchUI = {
+        host: overlayHost,
+        root: { querySelector() { return { value: '' }; } },
+      };
+    `, context);
+    assert.deepStrictEqual(pressKey(key, true), { prevented: false, stopped: true });
+    assert.strictEqual(vm.runInContext('mode', context), 'search');
+    assert.strictEqual(counters.removed, removedBefore);
+    assert.deepStrictEqual(pressKey(key, false), { prevented: true, stopped: true });
+    assert.strictEqual(vm.runInContext('mode', context), 'normal');
+  }
+  assert.strictEqual(counters.removed, 2);
+
+  assert.deepStrictEqual(pressKey('j', true), { prevented: false, stopped: false });
+  assert.strictEqual(counters.scrolled, 0);
+  assert.deepStrictEqual(pressKey('j', false), { prevented: true, stopped: false });
+  assert.strictEqual(counters.scrolled, 1);
+
+  context.document.activeElement = { tagName: 'INPUT', blur() { counters.blurred++; } };
+  pressKey('Escape', true);
+  assert.strictEqual(counters.blurred, 0);
+  pressKey('Escape', false);
+  assert.strictEqual(counters.blurred, 1);
+}
+
+function searchBlurScenario() {
+  const { context, pressKey, counters } = createHarness();
+  // Losing search-input focus must restore page keyboard handling.
+  let searchBlur;
+  const searchInput = {
+    tagName: 'INPUT',
+    value: '',
+    addEventListener(type, listener, options) {
+      assert.strictEqual(type, 'blur');
+      assert.strictEqual(options.once, true);
+      searchBlur = listener;
+    },
+    focus() { context.document.activeElement = searchInput; },
+  };
+  context.searchOverlay = {
+    host: context.overlayHost,
+    root: { querySelector() { return searchInput; } },
+  };
+  vm.runInContext('makeOverlay = () => searchOverlay; openSearch();', context);
+  assert.strictEqual(vm.runInContext('mode', context), 'search');
+  assert.strictEqual(context.document.activeElement, searchInput);
+  assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: true });
+
+  const removedBeforeBlur = counters.removed;
+  context.document.activeElement = { tagName: 'INPUT' };
+  searchBlur();
+  assert.strictEqual(counters.removed, removedBeforeBlur + 1);
+  assert.strictEqual(vm.runInContext('searchUI', context), null);
+  assert.strictEqual(vm.runInContext('mode', context), 'normal');
+  for (const key of ['a', 'Enter']) {
+    assert.deepStrictEqual(pressKey(key, false), { prevented: false, stopped: false });
+  }
+
+  // Reopening search restores its normal Enter handling.
+  vm.runInContext('openSearch();', context);
+  assert.deepStrictEqual(pressKey('Enter', false), { prevented: true, stopped: true });
   assert.strictEqual(vm.runInContext('mode', context), 'normal');
 }
-context.document.activeElement = null;
 
-// Options page loads and persists all four saved values.
-const optionSource = fs.readFileSync('options.js', 'utf8');
-const names = ['fTextColor', 'fBackgroundColor', 'FCTextColor', 'FBackgroundColor'];
-const values = Object.fromEntries(names.map((name, i) => [name, `#00000${i}`]));
-const fields = Object.fromEntries(names.map((name) => [name, { value: '' }]));
-let submit;
-const status = { textContent: '' };
-let persisted;
-vm.runInNewContext(optionSource, {
-  document: { querySelector(selector) {
-    return selector === '#settings'
-      ? { elements: fields, addEventListener(type, handler) { submit = handler; } }
-      : status;
-  } },
-  browser: { storage: { local: {
-    get: async () => values,
-    set: async (settings) => { persisted = settings; },
-  } } },
-  Object,
-});
-await Promise.resolve(); await Promise.resolve();
-assert.deepStrictEqual(Object.fromEntries(names.map((name) => [name, fields[name].value])), values);
-names.forEach((name, i) => { fields[name].value = `#11111${i}`; });
-submit({ preventDefault() {} });
-await Promise.resolve(); await Promise.resolve();
-assert.deepStrictEqual(persisted, Object.fromEntries(names.map((name, i) => [name, `#11111${i}`])));
-assert.strictEqual(status.textContent, ' Saved');
+async function hintScenario() {
+  const { context } = createHarness();
+  // Hint rendering reuses one geometry snapshot per candidate.
+  context.document.activeElement = null;
+  const hintTags = [];
+  const measurements = [0, 0, 0, 0, 0];
+  const rectangles = [
+    { width: 30, height: 20, left: -5, top: -2, right: 25, bottom: 18 },
+    { width: 30, height: 20, left: 40, top: 50, right: 70, bottom: 70 },
+    { width: 30, height: 20, left: 1100, top: 50, right: 1130, bottom: 70 },
+    { width: 0, height: 0, left: 0, top: 0, right: 0, bottom: 0 },
+    { width: 30, height: 20, left: 80, top: 90, right: 110, bottom: 110 },
+  ];
+  const hintElements = rectangles.map((rect, index) => ({
+    getBoundingClientRect() {
+      assert.strictEqual(hintTags.length, 0, 'measure before rendering labels');
+      measurements[index]++;
+      return rect;
+    },
+    checkVisibility() { return index !== 1; },
+  }));
+  context.innerWidth = 1000;
+  context.addEventListener = () => {};
+  context.removeEventListener = () => {};
+  context.document.querySelectorAll = () => hintElements;
+  context.document.createElement = (name) => {
+    assert.strictEqual(name, 'span');
+    return { style: {} };
+  };
+  context.hintOverlay = {
+    host: context.overlayHost,
+    root: { append(tag) { hintTags.push(tag); } },
+  };
+  vm.runInContext('makeOverlay = () => hintOverlay;', context);
+  await vm.runInContext('showHints(true);', context);
+  assert.deepStrictEqual(measurements, [1, 1, 1, 1, 1]);
+  assert.strictEqual(hintTags.length, 2);
+  assert.strictEqual(hintTags[0].textContent, 'a');
+  assert.strictEqual(hintTags[0].className, 'h');
+  assert.deepStrictEqual(hintTags[0].style, {
+    backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '0px', top: '0px',
+  });
+  assert.strictEqual(vm.runInContext('hints[0].el', context), hintElements[0]);
+  assert.strictEqual(hintTags[1].textContent, 's');
+  assert.deepStrictEqual(hintTags[1].style, {
+    backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '80px', top: '90px',
+  });
+  assert.strictEqual(vm.runInContext('hints[1].el', context), hintElements[4]);
 
+  // Saved colors apply independently to f and F.
+  hintTags.length = 0;
+  context.browser = { storage: { local: { get: async () => ({
+    fTextColor: '#123456', fBackgroundColor: '#abcdef',
+    FCTextColor: '#654321', FBackgroundColor: '#fedcba',
+  }) } } };
+  await vm.runInContext('exitHints(); showHints(false);', context);
+  assert.strictEqual(hintTags[0].style.color, '#123456');
+  assert.strictEqual(hintTags[0].style.backgroundColor, '#abcdef');
+  hintTags.length = 0;
+  await vm.runInContext('exitHints(); showHints(true);', context);
+  assert.strictEqual(hintTags[0].style.color, '#654321');
+  assert.strictEqual(hintTags[0].style.backgroundColor, '#fedcba');
+}
+
+async function hintCancellationScenario() {
+  const { context, pressKey } = createHarness();
+  context.removeEventListener = () => {};
+  // A deferred storage response cannot resurrect a cancelled opening.
+  let releaseStorage;
+  context.browser = { storage: { local: {
+    get: () => new Promise((resolve) => { releaseStorage = resolve; }),
+  } } };
+  const deferredOpen = vm.runInContext('showHints()', context);
+  assert.strictEqual(vm.runInContext('hintLoading', context), true);
+  pressKey('Escape', false);
+  releaseStorage({});
+  await deferredOpen;
+  assert.strictEqual(vm.runInContext('hintUI', context), null);
+  assert.strictEqual(vm.runInContext('mode', context), 'normal');
+
+  // Moving focus into an editable during loading must not block typing or open hints.
+  for (const typeBeforeResolution of [true, false]) {
+    context.document.activeElement = null;
+    const opening = vm.runInContext('showHints()', context);
+    context.document.activeElement = { tagName: 'INPUT' };
+    if (typeBeforeResolution) {
+      assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: false });
+      assert.strictEqual(vm.runInContext('hintLoading', context), false);
+    }
+    releaseStorage({});
+    await opening;
+    assert.strictEqual(vm.runInContext('hintUI', context), null);
+    assert.strictEqual(vm.runInContext('hintLoading', context), false);
+    assert.strictEqual(vm.runInContext('mode', context), 'normal');
+  }
+  context.document.activeElement = null;
+}
+
+async function optionsScenario() {
+  // Options page loads and persists all four saved values.
+  const optionSource = fs.readFileSync('options.js', 'utf8');
+  const names = ['fTextColor', 'fBackgroundColor', 'FCTextColor', 'FBackgroundColor'];
+  const values = Object.fromEntries(names.map((name, i) => [name, `#00000${i}`]));
+  const fields = Object.fromEntries(names.map((name) => [name, { value: '' }]));
+  let submit;
+  const status = { textContent: '' };
+  let persisted;
+  vm.runInNewContext(optionSource, {
+    document: { querySelector(selector) {
+      return selector === '#settings'
+        ? { elements: fields, addEventListener(type, handler) { submit = handler; } }
+        : status;
+    } },
+    browser: { storage: { local: {
+      get: async () => values,
+      set: async (settings) => { persisted = settings; },
+    } } },
+    Object,
+  });
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepStrictEqual(Object.fromEntries(names.map((name) => [name, fields[name].value])), values);
+  names.forEach((name, i) => { fields[name].value = `#11111${i}`; });
+  submit({ preventDefault() {} });
+  await Promise.resolve(); await Promise.resolve();
+  assert.deepStrictEqual(persisted, Object.fromEntries(names.map((name, i) => [name, `#11111${i}`])));
+  assert.strictEqual(status.textContent, ' Saved');
+}
+
+keyboardScenario();
+searchBlurScenario();
+await hintScenario();
+await hintCancellationScenario();
+await optionsScenario();
 console.log('ok');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
