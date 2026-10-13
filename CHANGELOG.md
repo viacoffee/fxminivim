@@ -16,6 +16,9 @@
 
 - Ignore keyboard commands during IME composition while keeping search-input propagation shielding.
 - Close the search bar when its input loses focus so page inputs handle keyboard events normally.
+- Dismiss hints when typing in a focused editable without blocking input or activating a link.
+- Activate hinted checkboxes, radio buttons, and input buttons instead of only focusing them.
+- Preserve context-sensitive Unicode lowercasing in searches, including Greek final sigma, while retaining original text offsets.
 
 ## [0.1.2] - 2026-09-15
 
