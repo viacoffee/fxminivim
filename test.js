@@ -27,10 +27,6 @@ assert.ok(manifest.permissions.includes('storage'));
 assert.strictEqual(manifest.options_ui.page, 'options.html');
 const options = fs.readFileSync('options.html', 'utf8');
 assert.strictEqual((options.match(/type="color"/g) || []).length, 4);
-const defaults = fs.readFileSync('content.js', 'utf8');
-for (const color of ['#000000', '#ffe066', '#8ecae6', '#a80', '#287da1']) {
-  assert.ok(defaults.includes(color), `hint default ${color}`);
-}
 
 const folded = lowerWithOffsets('\u0130a');
 assert.strictEqual(folded.lower, 'i\u0307a');
@@ -65,6 +61,33 @@ function createHarness() {
     return result;
   }
   return { context, pressKey, counters };
+}
+
+async function defaultColorsScenario() {
+  const { context } = createHarness();
+  const defaults = [];
+  const storage = {
+    async get(settings) {
+      defaults.push(Object.fromEntries(Object.entries(settings)));
+      return settings;
+    },
+  };
+  context.browser = { storage: { local: storage } };
+  context.innerWidth = 1000;
+  context.removeEventListener = () => {};
+  context.document.querySelectorAll = () => [];
+  await vm.runInContext('showHints()', context);
+
+  vm.runInNewContext(fs.readFileSync('options.js', 'utf8'), {
+    document: { querySelector() { return { elements: {}, addEventListener() {} }; } },
+    browser: { storage: { local: storage } },
+  });
+  assert.strictEqual(defaults.length, 2);
+  assert.deepStrictEqual(defaults[0], {
+    fTextColor: '#000000', fBackgroundColor: '#ffe066',
+    FCTextColor: '#000000', FBackgroundColor: '#8ecae6',
+  });
+  assert.deepStrictEqual(defaults[1], defaults[0], 'options and hint defaults must match');
 }
 
 function editableScenario() {
@@ -218,6 +241,7 @@ async function hintScenario() {
   await vm.runInContext('exitHints(); showHints(false);', context);
   assert.strictEqual(hintTags[0].style.color, '#123456');
   assert.strictEqual(hintTags[0].style.backgroundColor, '#abcdef');
+  assert.strictEqual(hintTags[0].style.borderColor, '#a80');
   hintTags.length = 0;
   await vm.runInContext('exitHints(); showHints(true);', context);
   assert.strictEqual(hintTags[0].style.color, '#654321');
@@ -288,6 +312,7 @@ async function optionsScenario() {
   assert.strictEqual(status.textContent, ' Saved');
 }
 
+await defaultColorsScenario();
 editableScenario();
 keyboardScenario();
 searchBlurScenario();
