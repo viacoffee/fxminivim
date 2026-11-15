@@ -21,7 +21,7 @@ Minimal Vim-style navigation for Firefox. Requires Firefox 140 or later.
 | `F` | Show link hints; opens HTTP(S) links in a background tab |
 | `Esc` | Clear search, dismiss hints, or blur a text field |
 
-Bindings are ignored while typing in an input, textarea, select, or contenteditable. Ctrl, Alt, and Cmd combinations pass through unchanged.
+Bindings are ignored while typing in an input, textarea, select, or contenteditable. Custom comboboxes, listboxes, options, and listbox triggers also receive their keys, including Escape. Detection checks only the focused element and its ancestors. Ctrl, Alt, and Cmd combinations pass through unchanged.
 
 ## Performance
 

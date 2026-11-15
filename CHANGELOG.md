@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Let custom comboboxes, listboxes, and dropdown triggers handle typing and Escape without firing navigation shortcuts, including widgets inside shadow DOM.
+- Cancel pending link hints when focus moves into a custom select.
+
 ## [1.0.0] - 2026-10-13
 
 ### Added

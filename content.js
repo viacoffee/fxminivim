@@ -185,7 +185,7 @@ async function showHints(openInBackground = false) {
     colors = { ...HINT_DEFAULTS, ...await browser.storage.local.get(HINT_DEFAULTS) };
   } catch { /* Storage may be unavailable; keep the original appearance. */ }
   if (opening !== hintOpening || mode !== 'normal') return;
-  if (activeEditable()) {
+  if (activeEditable() || activeCustomSelect()) {
     cancelHintOpening();
     return;
   }
@@ -312,11 +312,27 @@ function isEditable(el) {
 // miss it and we preventDefault the keystrokes the user is trying to type.
 // Returning the element (not a bool) also means Esc blurs the input rather
 // than the host, which would leave focus inside it.
-function activeEditable() {
+function activeFocus() {
   let el = document.activeElement;
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
-  if (!el) return null;
-  return isEditable(el) ? el : null;
+  return el;
+}
+
+function activeEditable() {
+  const el = activeFocus();
+  return el && isEditable(el) ? el : null;
+}
+
+function activeCustomSelect() {
+  // Check each focused shadow host as closest() stops at shadow boundaries.
+  let el = document.activeElement;
+  while (el) {
+    if (el.closest?.(
+      '[role~="combobox"], [role~="listbox"], [role~="option"], [aria-haspopup~="listbox"]'
+    )) return true;
+    el = el.shadowRoot?.activeElement;
+  }
+  return false;
 }
 
 function onSearchKey(e) {
@@ -347,7 +363,13 @@ function onKey(e) {
   if (mode === 'search') return onSearchKey(e);
   if (e.isComposing) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (hintLoading && activeEditable()) cancelHintOpening();
+  const edit = activeEditable();
+  if (activeCustomSelect()) {
+    cancelHintOpening();
+    if (mode === 'hint') exitHints();
+    return;
+  }
+  if (hintLoading && edit) cancelHintOpening();
   if (hintLoading && mode === 'normal') {
     e.preventDefault();
     if (e.key === 'Escape') cancelHintOpening();
@@ -355,7 +377,6 @@ function onKey(e) {
     else if (e.key === 'f' || e.key === 'F') showHints(e.key === 'F');
     return;
   }
-  const edit = activeEditable();
   if (edit) {
     if (mode === 'hint') exitHints();
     if (e.key === 'Escape') edit.blur();

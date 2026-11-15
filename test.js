@@ -153,6 +153,41 @@ function editableScenario() {
   }
 }
 
+function customSelectScenario() {
+  const { context, pressKey, counters } = createHarness();
+  const messages = [];
+  context.browser = { runtime: { sendMessage(message) { messages.push(message); } } };
+  for (const attributes of [
+    { role: 'combobox' }, { role: 'listbox' }, { role: 'option' },
+    { 'aria-haspopup': 'listbox' },
+  ]) {
+    context.document.activeElement = {
+      tagName: 'DIV',
+      closest(selector) {
+        return Object.entries(attributes).some(([name, value]) =>
+          selector.includes(`[${name}~="${value}"]`)) ? this : null;
+      },
+      blur() { counters.blurred++; },
+    };
+    assert.deepStrictEqual(pressKey('t'), { prevented: false, stopped: false });
+    assert.deepStrictEqual(pressKey('Escape'), { prevented: false, stopped: false });
+    assert.strictEqual(messages.length, 0);
+    assert.strictEqual(counters.blurred, 0);
+  }
+  for (const tagName of ['BUTTON', 'INPUT']) {
+    const host = { closest() { return this; }, shadowRoot: { activeElement: {
+      tagName, blur() { counters.blurred++; },
+    } } };
+    context.document.activeElement = host;
+    assert.strictEqual(pressKey('t').prevented, false);
+    pressKey('Escape');
+    assert.strictEqual(counters.blurred, 0);
+  }
+  context.document.activeElement = { tagName: 'BUTTON', closest() { return null; } };
+  assert.strictEqual(pressKey('t').prevented, true);
+  assert.deepStrictEqual(messages, ['newtab']);
+}
+
 function inputActivationScenario() {
   const { context, pressKey } = createHarness();
   for (const type of [
@@ -372,10 +407,13 @@ async function hintCancellationScenario() {
   assert.strictEqual(vm.runInContext('mode', context), 'normal');
 
   // Moving focus into an editable during loading must not block typing or open hints.
+  for (const custom of [false, true]) {
   for (const typeBeforeResolution of [true, false]) {
     context.document.activeElement = null;
     const opening = vm.runInContext('showHints()', context);
-    context.document.activeElement = { tagName: 'INPUT' };
+    context.document.activeElement = custom
+      ? { tagName: 'BUTTON', closest() { return this; } }
+      : { tagName: 'INPUT' };
     if (typeBeforeResolution) {
       assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: false });
       assert.strictEqual(vm.runInContext('hintLoading', context), false);
@@ -385,6 +423,7 @@ async function hintCancellationScenario() {
     assert.strictEqual(vm.runInContext('hintUI', context), null);
     assert.strictEqual(vm.runInContext('hintLoading', context), false);
     assert.strictEqual(vm.runInContext('mode', context), 'normal');
+  }
   }
   context.document.activeElement = null;
 }
@@ -422,6 +461,7 @@ async function optionsScenario() {
 unicodeSearchScenario();
 await defaultColorsScenario();
 editableScenario();
+customSelectScenario();
 inputActivationScenario();
 keyboardScenario();
 hintEditableFocusScenario();
