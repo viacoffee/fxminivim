@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Dim the letters already typed in matching hint labels.
+
 ### Fixed
 
 - Let custom comboboxes, listboxes, and dropdown triggers handle typing and Escape without firing navigation shortcuts, including widgets inside shadow DOM.

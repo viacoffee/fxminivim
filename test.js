@@ -390,6 +390,38 @@ async function hintScenario() {
   assert.strictEqual(hintTags[0].style.backgroundColor, '#fedcba');
 }
 
+function hintTypedPrefixScenario() {
+  const { context, pressKey } = createHarness();
+  context.removeEventListener = () => {};
+  context.document.createElement = (name) => {
+    assert.strictEqual(name, 'span');
+    return { style: {} };
+  };
+  context.labels = ['asf', 'asd', 'ads', 'sad'];
+  vm.runInContext(`
+    mode = 'hint';
+    hintUI = { host: overlayHost };
+    hints = labels.map((label) => ({
+      label, el: { tagName: 'A', click() {} },
+      tag: { style: {}, nodes: [label], replaceChildren(...nodes) { this.nodes = nodes; } },
+    }));
+    hintInput = '';
+  `, context);
+  // Typed letters render as [x]; hidden hints render as null.
+  const shown = () => vm.runInContext('hints', context).map(({ tag }) =>
+    tag.style.display === 'none' ? null : tag.nodes.map((node) =>
+      typeof node === 'string' ? node : node.textContent && `[${node.textContent}]`).join(''));
+
+  pressKey('a', false);
+  assert.deepStrictEqual(shown(), ['[a]sf', '[a]sd', '[a]ds', null]);
+  pressKey('s', false);
+  assert.deepStrictEqual(shown(), ['[as]f', '[as]d', null, null]);
+  pressKey('Backspace', false);
+  assert.deepStrictEqual(shown(), ['[a]sf', '[a]sd', '[a]ds', null]);
+  pressKey('Backspace', false);
+  assert.deepStrictEqual(shown(), ['asf', 'asd', 'ads', 'sad']);
+}
+
 async function hintCancellationScenario() {
   const { context, pressKey } = createHarness();
   context.removeEventListener = () => {};
@@ -465,6 +497,7 @@ customSelectScenario();
 inputActivationScenario();
 keyboardScenario();
 hintEditableFocusScenario();
+hintTypedPrefixScenario();
 searchBlurScenario();
 await hintScenario();
 await hintCancellationScenario();

@@ -214,7 +214,7 @@ async function showHints(openInBackground = false) {
   const border = openInBackground ? '#287da1' : '#a80';
   hintUI.root.innerHTML =
     '<style>.h{position:absolute;font:bold 11px/1.2 monospace;padding:1px 3px;' +
-    'border:1px solid;border-radius:2px;text-transform:uppercase}</style>';
+    'border:1px solid;border-radius:2px;text-transform:uppercase}.t{opacity:.4}</style>';
   hints = targets.map(({ el, rect }, i) => {
     const tag = document.createElement('span');
     tag.className = 'h';
@@ -289,7 +289,14 @@ function onHintKey(e) {
     hn.tag.style.display = m ? '' : 'none';
     if (m) {
       any = true;
-      if (hn.label === hintInput) hit = hn;
+      if (hn.label === hintInput) {
+        hit = hn;
+      } else {
+        const typed = document.createElement('span');
+        typed.className = 't';
+        typed.textContent = hintInput;
+        hn.tag.replaceChildren(typed, hn.label.slice(hintInput.length));
+      }
     }
   }
   if (hit) {
