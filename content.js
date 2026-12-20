@@ -6,10 +6,6 @@ const HINT_SEL =
   '[role=button],[role=link],[onclick],[tabindex]:not([tabindex="-1"])';
 const SCROLL_STEP = 60;
 const MAX_MATCHES = 2000;
-const HINT_DEFAULTS = {
-  fTextColor: '#000000', fBackgroundColor: '#ffe066',
-  FCTextColor: '#000000', FBackgroundColor: '#8ecae6',
-};
 // checkVisibility() defaults every one of these to false, so a bare call only
 // catches display:none -- collapsed menus are visibility:hidden and slip past.
 const VIS = { visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true };
@@ -189,7 +185,6 @@ function loadHintColors() {
 
 function showHints(openInBackground = false) {
   exitHints();
-  const colors = hintColors;
   const w = innerWidth, h = innerHeight;
   const targets = [];
   for (const el of document.querySelectorAll(HINT_SEL)) {
@@ -209,18 +204,18 @@ function showHints(openInBackground = false) {
   hintOpenInBackground = openInBackground;
   const labels = labelsFor(targets.length);
   hintUI = makeOverlay();
-  const background = openInBackground ? colors.FBackgroundColor : colors.fBackgroundColor;
-  const color = openInBackground ? colors.FCTextColor : colors.fTextColor;
-  const border = openInBackground ? '#287da1' : '#a80';
+  const c = hintColors;
+  hintUI.host.style.setProperty('--fg', openInBackground ? c.FCTextColor : c.fTextColor);
+  hintUI.host.style.setProperty('--bg', openInBackground ? c.FBackgroundColor : c.fBackgroundColor);
+  // The border is the background made darker, so it matches any color the user picks.
   hintUI.root.innerHTML =
     '<style>.h{position:absolute;font:bold 11px/1.2 monospace;padding:1px 3px;' +
-    'border:1px solid;border-radius:2px;text-transform:uppercase}.t{opacity:.4}</style>';
+    'color:var(--fg);background:var(--bg);' +
+    'border:1px solid oklch(from var(--bg) calc(l - .25) c h);' +
+    'border-radius:2px;text-transform:uppercase}.t{opacity:.4}</style>';
   hints = targets.map(({ el, rect }, i) => {
     const tag = document.createElement('span');
     tag.className = 'h';
-    tag.style.backgroundColor = background;
-    tag.style.color = color;
-    tag.style.borderColor = border;
     tag.textContent = labels[i];
     tag.style.left = Math.max(0, rect.left) + 'px';
     tag.style.top = Math.max(0, rect.top) + 'px';

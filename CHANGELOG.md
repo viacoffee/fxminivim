@@ -6,6 +6,7 @@
 
 - Dim the letters already typed in matching hint labels.
 - Open hints immediately: hint colors are read once per page and updated when settings change, instead of on every `f`/`F` press.
+- Derive hint borders from the hint background color, so custom colors get a matching border instead of the default yellow or blue one.
 
 ### Fixed
 

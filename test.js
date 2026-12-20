@@ -2,6 +2,9 @@
 const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
+// The manifest loads settings.js first, into the same global scope as content.js.
+const settingsSource = fs.readFileSync(require.resolve('./settings.js'), 'utf8');
+vm.runInThisContext(settingsSource);
 const { labelsFor, HINT_CHARS, lowerWithOffsets } = require('./content.js');
 
 (async () => {
@@ -22,11 +25,21 @@ assert.deepStrictEqual(labelsFor(3), ['a', 's', 'd']);
 assert.strictEqual(labelsFor(10)[9], 'sa');
 
 // Existing hint appearance remains the storage fallback.
+assert.deepStrictEqual({ ...HINT_DEFAULTS }, {
+  fTextColor: '#000000', fBackgroundColor: '#ffe066',
+  FCTextColor: '#000000', FBackgroundColor: '#8ecae6',
+});
 const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
 assert.ok(manifest.permissions.includes('storage'));
+assert.deepStrictEqual(manifest.content_scripts[0].js, ['settings.js', 'content.js']);
 assert.strictEqual(manifest.options_ui.page, 'options.html');
 const options = fs.readFileSync('options.html', 'utf8');
 assert.strictEqual((options.match(/type="color"/g) || []).length, 4);
+assert.deepStrictEqual([...options.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]),
+  ['settings.js', 'options.js']);
+for (const name of Object.keys(HINT_DEFAULTS)) {
+  assert.ok(options.includes(`name="${name}"`), `options form field for ${name}`);
+}
 
 const folded = lowerWithOffsets('\u0130a');
 assert.strictEqual(folded.lower, 'i\u0307a');
@@ -56,6 +69,7 @@ function createHarness() {
     scrollBy() { counters.scrolled++; },
     overlayHost: { remove() { counters.removed++; } },
   });
+  vm.runInContext(settingsSource, context);
   vm.runInContext(fs.readFileSync(require.resolve('./content.js'), 'utf8'), context);
   // Invoke the captured listener directly: dispatched DOM events are untrusted.
   function pressKey(key, isComposing) {
@@ -102,31 +116,6 @@ function unicodeSearchScenario() {
     assert.ok(ranges, `search must match ${query}`);
     assert.deepStrictEqual(ranges.map((range) => [range.start, range.end]), [[start, end]]);
   }
-}
-
-async function defaultColorsScenario() {
-  const { context } = createHarness();
-  const defaults = [];
-  const storage = {
-    async get(settings) {
-      defaults.push(Object.fromEntries(Object.entries(settings)));
-      return settings;
-    },
-    onChanged: { addListener() {} },
-  };
-  context.browser = { storage: { local: storage } };
-  await vm.runInContext('loadHintColors()', context);
-
-  vm.runInNewContext(fs.readFileSync('options.js', 'utf8'), {
-    document: { querySelector() { return { elements: {}, addEventListener() {} }; } },
-    browser: { storage: { local: storage } },
-  });
-  assert.strictEqual(defaults.length, 2);
-  assert.deepStrictEqual(defaults[0], {
-    fTextColor: '#000000', fBackgroundColor: '#ffe066',
-    FCTextColor: '#000000', FBackgroundColor: '#8ecae6',
-  });
-  assert.deepStrictEqual(defaults[1], defaults[0], 'options and hint defaults must match');
 }
 
 function editableScenario() {
@@ -352,8 +341,9 @@ async function hintScenario() {
     assert.strictEqual(name, 'span');
     return { style: {} };
   };
+  const hintVars = {};
   context.hintOverlay = {
-    host: context.overlayHost,
+    host: { remove() {}, style: { setProperty(name, value) { hintVars[name] = value; } } },
     root: { append(tag) { hintTags.push(tag); } },
   };
   vm.runInContext('makeOverlay = () => hintOverlay;', context);
@@ -370,15 +360,14 @@ async function hintScenario() {
   assert.strictEqual(hintTags.length, 2);
   assert.strictEqual(hintTags[0].textContent, 'a');
   assert.strictEqual(hintTags[0].className, 'h');
-  assert.deepStrictEqual(hintTags[0].style, {
-    backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '0px', top: '0px',
-  });
+  assert.deepStrictEqual(hintTags[0].style, { left: '0px', top: '0px' });
   assert.strictEqual(vm.runInContext('hints[0].el', context), hintElements[0]);
   assert.strictEqual(hintTags[1].textContent, 's');
-  assert.deepStrictEqual(hintTags[1].style, {
-    backgroundColor: '#8ecae6', color: '#000000', borderColor: '#287da1', left: '80px', top: '90px',
-  });
+  assert.deepStrictEqual(hintTags[1].style, { left: '80px', top: '90px' });
   assert.strictEqual(vm.runInContext('hints[1].el', context), hintElements[4]);
+  // Colors are set once on the overlay; the border derives from the background.
+  assert.deepStrictEqual(hintVars, { '--fg': '#000000', '--bg': '#8ecae6' });
+  assert.match(context.hintOverlay.root.innerHTML, /border:1px solid oklch\(from var\(--bg\) /);
 
   // Saved colors apply independently to f and F.
   saved = {
@@ -389,21 +378,17 @@ async function hintScenario() {
   await changed();
   hintTags.length = 0;
   vm.runInContext('exitHints(); showHints(false);', context);
-  assert.strictEqual(hintTags[0].style.color, '#123456');
-  assert.strictEqual(hintTags[0].style.backgroundColor, '#abcdef');
-  assert.strictEqual(hintTags[0].style.borderColor, '#a80');
+  assert.deepStrictEqual(hintVars, { '--fg': '#123456', '--bg': '#abcdef' });
   hintTags.length = 0;
   vm.runInContext('exitHints(); showHints(true);', context);
-  assert.strictEqual(hintTags[0].style.color, '#654321');
-  assert.strictEqual(hintTags[0].style.backgroundColor, '#fedcba');
+  assert.deepStrictEqual(hintVars, { '--fg': '#654321', '--bg': '#fedcba' });
 
   // A later settings change reaches the next opening; a cleared key falls back.
   saved = { fTextColor: '#0000ff' };
   await changed();
   hintTags.length = 0;
   vm.runInContext('exitHints(); showHints(false);', context);
-  assert.strictEqual(hintTags[0].style.color, '#0000ff');
-  assert.strictEqual(hintTags[0].style.backgroundColor, '#ffe066');
+  assert.deepStrictEqual(hintVars, { '--fg': '#0000ff', '--bg': '#ffe066' });
 }
 
 function hintTypedPrefixScenario() {
@@ -446,19 +431,22 @@ async function optionsScenario() {
   const fields = Object.fromEntries(names.map((name) => [name, { value: '' }]));
   let submit;
   const status = { textContent: '' };
-  let persisted;
-  vm.runInNewContext(optionSource, {
+  let persisted, requested;
+  const context = vm.createContext({
     document: { querySelector(selector) {
       return selector === '#settings'
         ? { elements: fields, addEventListener(type, handler) { submit = handler; } }
         : status;
     } },
     browser: { storage: { local: {
-      get: async () => values,
+      get: async (defaults) => { requested = { ...defaults }; return values; },
       set: async (settings) => { persisted = settings; },
     } } },
     Object,
   });
+  vm.runInContext(settingsSource, context);
+  vm.runInContext(optionSource, context);
+  assert.deepStrictEqual(requested, { ...HINT_DEFAULTS }, 'options fall back to the shared defaults');
   await Promise.resolve(); await Promise.resolve();
   assert.deepStrictEqual(Object.fromEntries(names.map((name) => [name, fields[name].value])), values);
   names.forEach((name, i) => { fields[name].value = `#11111${i}`; });
@@ -469,7 +457,6 @@ async function optionsScenario() {
 }
 
 unicodeSearchScenario();
-await defaultColorsScenario();
 editableScenario();
 customSelectScenario();
 inputActivationScenario();
