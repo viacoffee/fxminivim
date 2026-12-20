@@ -5,6 +5,7 @@
 ### Changed
 
 - Dim the letters already typed in matching hint labels.
+- Open hints immediately: hint colors are read once per page and updated when settings change, instead of on every `f`/`F` press.
 
 ### Fixed
 

@@ -56,7 +56,7 @@ function lowerWithOffsets(text) {
 let mode = 'normal'; // 'normal' | 'hint' | 'search'
 let pending = null, pendingTimer = 0;
 let hintUI = null, hints = [], hintInput = '', hintOpenInBackground = false;
-let hintOpening = 0, hintLoading = false;
+let hintColors = HINT_DEFAULTS;
 let searchUI = null, matches = [], matchIdx = 0;
 
 // --- shared overlay ---
@@ -94,7 +94,6 @@ function ensureHighlightStyle() {
 }
 
 function openSearch() {
-  cancelHintOpening();
   closeSearchBar();
   mode = 'search';
   searchUI = makeOverlay();
@@ -176,20 +175,21 @@ function gotoMatch(delta) {
 
 // --- hints ---
 
-async function showHints(openInBackground = false) {
-  exitHints();
-  const opening = ++hintOpening;
-  hintLoading = true;
-  let colors = HINT_DEFAULTS;
+// Read once and follow changes, so opening hints never waits on storage.
+function loadHintColors() {
+  const refresh = () => browser.storage.local.get(HINT_DEFAULTS).then(
+    (saved) => { hintColors = { ...HINT_DEFAULTS, ...saved }; },
+    () => {}, // Storage may be unavailable; keep the current appearance.
+  );
   try {
-    colors = { ...HINT_DEFAULTS, ...await browser.storage.local.get(HINT_DEFAULTS) };
-  } catch { /* Storage may be unavailable; keep the original appearance. */ }
-  if (opening !== hintOpening || mode !== 'normal') return;
-  if (activeEditable() || activeCustomSelect()) {
-    cancelHintOpening();
-    return;
-  }
-  hintLoading = false;
+    browser.storage.local.onChanged.addListener(refresh);
+    return refresh();
+  } catch { /* No storage API; keep the defaults. */ }
+}
+
+function showHints(openInBackground = false) {
+  exitHints();
+  const colors = hintColors;
   const w = innerWidth, h = innerHeight;
   const targets = [];
   for (const el of document.querySelectorAll(HINT_SEL)) {
@@ -231,13 +231,7 @@ async function showHints(openInBackground = false) {
   addEventListener('scroll', exitHints, { once: true, passive: true, capture: true });
 }
 
-function cancelHintOpening() {
-  hintOpening++;
-  hintLoading = false;
-}
-
 function exitHints() {
-  cancelHintOpening();
   removeEventListener('scroll', exitHints, { capture: true });
   hintUI?.host.remove();
   hintUI = null;
@@ -372,16 +366,7 @@ function onKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const edit = activeEditable();
   if (activeCustomSelect()) {
-    cancelHintOpening();
     if (mode === 'hint') exitHints();
-    return;
-  }
-  if (hintLoading && edit) cancelHintOpening();
-  if (hintLoading && mode === 'normal') {
-    e.preventDefault();
-    if (e.key === 'Escape') cancelHintOpening();
-    else if (e.key === '/') openSearch();
-    else if (e.key === 'f' || e.key === 'F') showHints(e.key === 'F');
     return;
   }
   if (edit) {
@@ -426,7 +411,7 @@ function onKey(e) {
     case 'F': showHints(true); break;
     case 'n': gotoMatch(1); break;
     case 'N': gotoMatch(-1); break;
-    case 'Escape': cancelHintOpening(); clearMatches(); return; // no preventDefault; Esc still stops page load
+    case 'Escape': clearMatches(); return; // no preventDefault; Esc still stops page load
     default: return;
   }
   e.preventDefault();
@@ -434,5 +419,6 @@ function onKey(e) {
 
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', onKey, true);
+  loadHintColors();
 }
 if (typeof module !== 'undefined') module.exports = { labelsFor, HINT_CHARS, lowerWithOffsets };

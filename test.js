@@ -112,12 +112,10 @@ async function defaultColorsScenario() {
       defaults.push(Object.fromEntries(Object.entries(settings)));
       return settings;
     },
+    onChanged: { addListener() {} },
   };
   context.browser = { storage: { local: storage } };
-  context.innerWidth = 1000;
-  context.removeEventListener = () => {};
-  context.document.querySelectorAll = () => [];
-  await vm.runInContext('showHints()', context);
+  await vm.runInContext('loadHintColors()', context);
 
   vm.runInNewContext(fs.readFileSync('options.js', 'utf8'), {
     document: { querySelector() { return { elements: {}, addEventListener() {} }; } },
@@ -359,7 +357,15 @@ async function hintScenario() {
     root: { append(tag) { hintTags.push(tag); } },
   };
   vm.runInContext('makeOverlay = () => hintOverlay;', context);
-  await vm.runInContext('showHints(true);', context);
+  // Hints open at once with the defaults while the first storage read is pending.
+  let saved;
+  let changed;
+  context.browser = { storage: { local: {
+    get: () => new Promise(() => {}),
+    onChanged: { addListener(listener) { changed = listener; } },
+  } } };
+  vm.runInContext('loadHintColors(); showHints(true);', context);
+  assert.strictEqual(vm.runInContext('mode', context), 'hint');
   assert.deepStrictEqual(measurements, [1, 1, 1, 1, 1]);
   assert.strictEqual(hintTags.length, 2);
   assert.strictEqual(hintTags[0].textContent, 'a');
@@ -375,19 +381,29 @@ async function hintScenario() {
   assert.strictEqual(vm.runInContext('hints[1].el', context), hintElements[4]);
 
   // Saved colors apply independently to f and F.
-  hintTags.length = 0;
-  context.browser = { storage: { local: { get: async () => ({
+  saved = {
     fTextColor: '#123456', fBackgroundColor: '#abcdef',
     FCTextColor: '#654321', FBackgroundColor: '#fedcba',
-  }) } } };
-  await vm.runInContext('exitHints(); showHints(false);', context);
+  };
+  context.browser.storage.local.get = async (defaults) => ({ ...defaults, ...saved });
+  await changed();
+  hintTags.length = 0;
+  vm.runInContext('exitHints(); showHints(false);', context);
   assert.strictEqual(hintTags[0].style.color, '#123456');
   assert.strictEqual(hintTags[0].style.backgroundColor, '#abcdef');
   assert.strictEqual(hintTags[0].style.borderColor, '#a80');
   hintTags.length = 0;
-  await vm.runInContext('exitHints(); showHints(true);', context);
+  vm.runInContext('exitHints(); showHints(true);', context);
   assert.strictEqual(hintTags[0].style.color, '#654321');
   assert.strictEqual(hintTags[0].style.backgroundColor, '#fedcba');
+
+  // A later settings change reaches the next opening; a cleared key falls back.
+  saved = { fTextColor: '#0000ff' };
+  await changed();
+  hintTags.length = 0;
+  vm.runInContext('exitHints(); showHints(false);', context);
+  assert.strictEqual(hintTags[0].style.color, '#0000ff');
+  assert.strictEqual(hintTags[0].style.backgroundColor, '#ffe066');
 }
 
 function hintTypedPrefixScenario() {
@@ -420,44 +436,6 @@ function hintTypedPrefixScenario() {
   assert.deepStrictEqual(shown(), ['[a]sf', '[a]sd', '[a]ds', null]);
   pressKey('Backspace', false);
   assert.deepStrictEqual(shown(), ['asf', 'asd', 'ads', 'sad']);
-}
-
-async function hintCancellationScenario() {
-  const { context, pressKey } = createHarness();
-  context.removeEventListener = () => {};
-  // A deferred storage response cannot resurrect a cancelled opening.
-  let releaseStorage;
-  context.browser = { storage: { local: {
-    get: () => new Promise((resolve) => { releaseStorage = resolve; }),
-  } } };
-  const deferredOpen = vm.runInContext('showHints()', context);
-  assert.strictEqual(vm.runInContext('hintLoading', context), true);
-  pressKey('Escape', false);
-  releaseStorage({});
-  await deferredOpen;
-  assert.strictEqual(vm.runInContext('hintUI', context), null);
-  assert.strictEqual(vm.runInContext('mode', context), 'normal');
-
-  // Moving focus into an editable during loading must not block typing or open hints.
-  for (const custom of [false, true]) {
-  for (const typeBeforeResolution of [true, false]) {
-    context.document.activeElement = null;
-    const opening = vm.runInContext('showHints()', context);
-    context.document.activeElement = custom
-      ? { tagName: 'BUTTON', closest() { return this; } }
-      : { tagName: 'INPUT' };
-    if (typeBeforeResolution) {
-      assert.deepStrictEqual(pressKey('a', false), { prevented: false, stopped: false });
-      assert.strictEqual(vm.runInContext('hintLoading', context), false);
-    }
-    releaseStorage({});
-    await opening;
-    assert.strictEqual(vm.runInContext('hintUI', context), null);
-    assert.strictEqual(vm.runInContext('hintLoading', context), false);
-    assert.strictEqual(vm.runInContext('mode', context), 'normal');
-  }
-  }
-  context.document.activeElement = null;
 }
 
 async function optionsScenario() {
@@ -500,7 +478,6 @@ hintEditableFocusScenario();
 hintTypedPrefixScenario();
 searchBlurScenario();
 await hintScenario();
-await hintCancellationScenario();
 await optionsScenario();
 console.log('ok');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
