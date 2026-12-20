@@ -5,6 +5,7 @@ const HINT_SEL =
   'a[href],button,input:not([type=hidden]),select,textarea,summary,' +
   '[role=button],[role=link],[onclick],[tabindex]:not([tabindex="-1"])';
 const SCROLL_STEP = 60;
+const SEQUENCE_TIMEOUT = 800;
 const MAX_MATCHES = 2000;
 // checkVisibility() defaults every one of these to false, so a bare call only
 // catches display:none -- collapsed menus are visibility:hidden and slip past.
@@ -50,7 +51,7 @@ function lowerWithOffsets(text) {
 // --- state ---
 
 let mode = 'normal'; // 'normal' | 'hint' | 'search'
-let pending = null, pendingTimer = 0;
+let sequence = '', sequenceTimer = 0; // keys typed toward a multi-key binding
 let hintUI = null, hints = [], hintInput = '', hintOpenInBackground = false;
 let hintColors = HINT_DEFAULTS;
 let searchUI = null, matches = [], matchIdx = 0;
@@ -371,45 +372,54 @@ function onKey(e) {
   }
   if (mode === 'hint') return onHintKey(e);
 
-  if (pending === 'g') {
-    clearTimeout(pendingTimer);
-    pending = null;
-    if (e.key === 'g') {
-      e.preventDefault();
-      scrollTo({ top: 0, behavior: 'instant' });
-      return;
+  const action = actionFor(e.key);
+  if (!action) return;
+  action();
+  // Esc still reaches the browser, which uses it to stop a page load.
+  if (e.key !== 'Escape') e.preventDefault();
+}
+
+// Normal-mode bindings. A multi-key binding such as gg needs no other code.
+const KEYS = {
+  j: () => scroll(0, SCROLL_STEP),
+  k: () => scroll(0, -SCROLL_STEP),
+  h: () => scroll(-SCROLL_STEP, 0),
+  l: () => scroll(SCROLL_STEP, 0),
+  d: () => scroll(0, innerHeight / 2),
+  u: () => scroll(0, -innerHeight / 2),
+  gg: () => scrollTo({ top: 0, behavior: 'instant' }),
+  // documentElement, not body: body's height is short whenever the page
+  // scrolls a wrapper instead. Overscroll is clamped for us.
+  G: () => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }),
+  H: () => history.back(),
+  L: () => history.forward(),
+  r: () => location.reload(),
+  t: () => browser.runtime.sendMessage('newtab'),
+  x: () => browser.runtime.sendMessage('close'),
+  '/': () => openSearch(),
+  n: () => gotoMatch(1),
+  N: () => gotoMatch(-1),
+  f: () => showHints(),
+  F: () => showHints(true),
+  Escape: () => clearMatches(),
+};
+
+// Returns the binding the typed keys complete, a no-op while a longer binding
+// can still match, or null. A key that continues no binding is tried on its
+// own, so g then j still scrolls.
+function actionFor(key) {
+  clearTimeout(sequenceTimer);
+  const candidates = sequence ? [sequence + key, key] : [key];
+  sequence = '';
+  for (const keys of candidates) {
+    if (Object.hasOwn(KEYS, keys)) return KEYS[keys];
+    if (Object.keys(KEYS).some((binding) => binding.startsWith(keys))) {
+      sequence = keys;
+      sequenceTimer = setTimeout(() => (sequence = ''), SEQUENCE_TIMEOUT);
+      return () => {};
     }
   }
-
-  const half = innerHeight / 2;
-  switch (e.key) {
-    case 'j': scroll(0, SCROLL_STEP); break;
-    case 'k': scroll(0, -SCROLL_STEP); break;
-    case 'h': scroll(-SCROLL_STEP, 0); break;
-    case 'l': scroll(SCROLL_STEP, 0); break;
-    case 'H': history.back(); break;
-    case 'L': history.forward(); break;
-    case 'd': scroll(0, half); break;
-    case 'u': scroll(0, -half); break;
-    // documentElement, not body: body's height is short whenever the page
-    // scrolls a wrapper instead. Overscroll is clamped for us.
-    case 'G': scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }); break;
-    case 'g':
-      pending = 'g';
-      pendingTimer = setTimeout(() => (pending = null), 800);
-      break;
-    case 'r': location.reload(); break;
-    case 'x': browser.runtime.sendMessage('close'); break;
-    case 't': browser.runtime.sendMessage('newtab'); break;
-    case '/': openSearch(); break;
-    case 'f': showHints(); break;
-    case 'F': showHints(true); break;
-    case 'n': gotoMatch(1); break;
-    case 'N': gotoMatch(-1); break;
-    case 'Escape': clearMatches(); return; // no preventDefault; Esc still stops page load
-    default: return;
-  }
-  e.preventDefault();
+  return null;
 }
 
 if (typeof document !== 'undefined') {

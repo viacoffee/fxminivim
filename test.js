@@ -67,6 +67,8 @@ function createHarness() {
     CSS: { highlights: new Map() },
     innerHeight: 800,
     scrollBy() { counters.scrolled++; },
+    setTimeout() { return 0; },
+    clearTimeout() {},
     overlayHost: { remove() { counters.removed++; } },
   });
   vm.runInContext(settingsSource, context);
@@ -228,6 +230,74 @@ function keyboardScenario() {
   assert.strictEqual(counters.blurred, 0);
   pressKey('Escape', false);
   assert.strictEqual(counters.blurred, 1);
+}
+
+function keymapScenario() {
+  const { context, pressKey } = createHarness();
+  const calls = [];
+  let expire = null;
+  Object.assign(context, {
+    scrollBy: ({ left, top }) => calls.push(['scrollBy', left, top]),
+    scrollTo: ({ top }) => calls.push(['scrollTo', top]),
+    history: { back: () => calls.push(['back']), forward: () => calls.push(['forward']) },
+    location: { reload: () => calls.push(['reload']) },
+    browser: { runtime: { sendMessage: (message) => calls.push(['send', message]) } },
+    setTimeout: (callback) => { expire = callback; return 1; },
+    clearTimeout: () => { expire = null; },
+    record: (...call) => calls.push(call),
+  });
+  context.document.documentElement = { scrollHeight: 5000 };
+  vm.runInContext(`
+    openSearch = () => record('search');
+    showHints = (background = false) => record('hints', background);
+    gotoMatch = (delta) => record('match', delta);
+    clearMatches = () => record('clear');
+  `, context);
+  // Presses keys in order; returns what ran and which presses were prevented.
+  const press = (...keys) => {
+    calls.length = 0;
+    const prevented = keys.map((key) => pressKey(key, false).prevented);
+    return { calls: calls.map((call) => call.join(' ')), prevented };
+  };
+
+  for (const [key, call] of [
+    ['j', 'scrollBy 0 60'], ['k', 'scrollBy 0 -60'], ['h', 'scrollBy -60 0'], ['l', 'scrollBy 60 0'],
+    ['d', 'scrollBy 0 400'], ['u', 'scrollBy 0 -400'], ['G', 'scrollTo 5000'],
+    ['H', 'back'], ['L', 'forward'], ['r', 'reload'], ['x', 'send close'], ['t', 'send newtab'],
+    ['/', 'search'], ['f', 'hints false'], ['F', 'hints true'], ['n', 'match 1'], ['N', 'match -1'],
+  ]) {
+    assert.deepStrictEqual(press(key), { calls: [call], prevented: [true] }, key);
+  }
+  assert.deepStrictEqual(press('z'), { calls: [], prevented: [false] }, 'unbound keys pass through');
+  // Esc still reaches the browser, which uses it to stop a page load.
+  assert.deepStrictEqual(press('Escape'), { calls: ['clear'], prevented: [false] });
+
+  assert.deepStrictEqual(press('g', 'g'), { calls: ['scrollTo 0'], prevented: [true, true] });
+  assert.deepStrictEqual(press('g', 'j'), { calls: ['scrollBy 0 60'], prevented: [true, true] },
+    'a key that does not continue the sequence runs on its own');
+  assert.deepStrictEqual(press('g', 'z'), { calls: [], prevented: [true, false] });
+  assert.deepStrictEqual(press('g', 'g', 'g', 'g'), {
+    calls: ['scrollTo 0', 'scrollTo 0'], prevented: [true, true, true, true],
+  });
+  assert.deepStrictEqual(press('g', 'Escape', 'g'), {
+    calls: ['clear'], prevented: [true, false, true],
+  }, 'Esc cancels a pending sequence');
+  press('Escape');
+
+  // The README key table documents exactly the bound keys.
+  const readme = fs.readFileSync('README.md', 'utf8');
+  const keySection = readme.slice(readme.indexOf('## Keys'), readme.indexOf('\n## ', readme.indexOf('## Keys')));
+  const documented = [...keySection.matchAll(/^\| (.+?) \|/gm)]
+    .flatMap(([, cell]) => [...cell.matchAll(/`([^`]+)`/g)].map(([, key]) => key));
+  const bound = Object.keys(vm.runInContext('KEYS', context))
+    .map((key) => (key === 'Escape' ? 'Esc' : key));
+  assert.deepStrictEqual(documented.sort(), bound.sort());
+
+  press('g');
+  assert.ok(expire, 'a pending sequence expires');
+  expire();
+  assert.deepStrictEqual(press('g'), { calls: [], prevented: [true] }, 'an expired g starts over');
+  press('Escape');
 }
 
 function hintEditableFocusScenario() {
@@ -461,6 +531,7 @@ editableScenario();
 customSelectScenario();
 inputActivationScenario();
 keyboardScenario();
+keymapScenario();
 hintEditableFocusScenario();
 hintTypedPrefixScenario();
 searchBlurScenario();
